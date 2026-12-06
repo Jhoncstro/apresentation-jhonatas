@@ -811,31 +811,38 @@ export function QuantumLab() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Panel title="Metaotimização (bandit UCB1)">
-              <table className="w-full text-sm">
-                <thead className="text-left text-xs text-muted-foreground">
-                  <tr>
-                    <th className="py-1">Estratégia</th>
-                    <th>Execuções</th>
-                    <th>Recompensa média</th>
-                    <th>Novos melhores</th>
-                    <th>ms médio</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {STRATEGIES.map((name) => {
-                    const s = snapshot.stats[name];
-                    return (
-                      <tr key={name} className="border-t border-border">
-                        <td className="py-1">{name}</td>
-                        <td>{s.pulls}</td>
-                        <td>{s.pulls ? fmt(s.rewardSum / s.pulls) : "—"}</td>
-                        <td>{s.improvements}</td>
-                        <td>{s.pulls ? fmt(s.totalMs / s.pulls, 1) : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div
+                role="region"
+                aria-label="Estatísticas das estratégias"
+                tabIndex={0}
+                className="max-w-full overflow-x-auto"
+              >
+                <table className="w-full text-sm [&_th]:pr-2 [&_td]:pr-2">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-1">Estratégia</th>
+                      <th>Execuções</th>
+                      <th>Recompensa média</th>
+                      <th>Novos melhores</th>
+                      <th>ms médio</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {STRATEGIES.map((name) => {
+                      const s = snapshot.stats[name];
+                      return (
+                        <tr key={name} className="border-t border-border">
+                          <td className="py-1">{name}</td>
+                          <td>{s.pulls}</td>
+                          <td>{s.pulls ? fmt(s.rewardSum / s.pulls) : "—"}</td>
+                          <td>{s.improvements}</td>
+                          <td>{s.pulls ? fmt(s.totalMs / s.pulls, 1) : "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
               <p className="mt-3 text-xs text-muted-foreground">
                 Temperatura SA {fmt(snapshot.temperature, 3)} · beam {snapshot.config.beamWidth} ·
                 estagnação {snapshot.stagnation}/{snapshot.config.stagnationPatience}
@@ -970,7 +977,7 @@ export function QuantumLab() {
           </Panel>
 
           <Panel title="Exportação e memória científica">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-2">
               <Button
                 variant="outline"
                 className="rounded-full"
