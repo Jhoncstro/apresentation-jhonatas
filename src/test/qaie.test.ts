@@ -37,6 +37,27 @@ describe("QAIE metrics", () => {
     expect(m).toMatchObject({ tCount: 3, tDepth: 2, depth: 3, twoQubitCount: 1 });
   });
 
+  it("counts explicit Toffoli gates and includes idle qubits in the declared total", () => {
+    const original: Circuit = {
+      numQubits: 5,
+      gates: [gate("ccx", [0, 1, 2]), gate("ccx", [0, 1, 2]), gate("t", [0])],
+    };
+    const candidate = simplify(original);
+    expect(computeMetrics(original)).toMatchObject({
+      toffoliCount: 2,
+      qubitCount: 5,
+      activeQubits: 3,
+      tCount: 15,
+    });
+    expect(verifyEquivalence(original, candidate).equivalent).toBe(true);
+    expect(computeMetrics(candidate)).toMatchObject({
+      toffoliCount: 0,
+      qubitCount: 5,
+      activeQubits: 1,
+      tCount: 1,
+    });
+  });
+
   it("keeps only non-dominated candidates on the Pareto front", () => {
     const base = computeMetrics({ numQubits: 1, gates: [] });
     const items = [

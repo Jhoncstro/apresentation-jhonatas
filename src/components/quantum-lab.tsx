@@ -29,6 +29,7 @@ import {
   METRIC_LABELS,
   type MetricKey,
   type Weights,
+  computeMetrics,
   paretoFront,
 } from "@/lib/qaie/metrics";
 import { buildNotebook, parseExternalResult } from "@/lib/qaie/notebook";
@@ -505,6 +506,32 @@ export function QuantumLab() {
 
   const best = snapshot?.nodes.find((n) => n.id === snapshot.bestId);
   const bestCircuit = snapshot?.elites.find((e) => e.nodeId === snapshot.bestId)?.circuit;
+  const resourceCounts = useMemo(() => {
+    if (!snapshot || !best) return [];
+    const originalMetrics = snapshot.baseline;
+    const originalFallback =
+      originalMetrics.toffoliCount === undefined || originalMetrics.qubitCount === undefined
+        ? computeMetrics(snapshot.original)
+        : undefined;
+    const candidateCircuit = bestCircuit ?? best.circuit;
+    const candidateFallback =
+      candidateCircuit &&
+      (best.metrics.toffoliCount === undefined || best.metrics.qubitCount === undefined)
+        ? computeMetrics(candidateCircuit)
+        : undefined;
+    return [
+      {
+        label: "Toffoli (CCX)",
+        original: originalMetrics.toffoliCount ?? originalFallback?.toffoliCount,
+        best: best.metrics.toffoliCount ?? candidateFallback?.toffoliCount,
+      },
+      {
+        label: "Qubits totais",
+        original: originalMetrics.qubitCount ?? originalFallback?.qubitCount,
+        best: best.metrics.qubitCount ?? candidateFallback?.qubitCount,
+      },
+    ];
+  }, [snapshot, best, bestCircuit]);
   const pareto = useMemo<LineageNode[]>(
     () => (snapshot ? paretoFront(snapshot.nodes) : []),
     [snapshot],
@@ -737,6 +764,18 @@ export function QuantumLab() {
                   </tr>
                 </thead>
                 <tbody>
+                  {resourceCounts.map(({ label, original, best }) => (
+                    <tr key={label} className="border-t border-border">
+                      <td className="py-1">{label}</td>
+                      <td>{original ?? "—"}</td>
+                      <td>{best ?? "—"}</td>
+                      <td>
+                        {original === undefined || best === undefined
+                          ? "—"
+                          : reduction(original, best)}
+                      </td>
+                    </tr>
+                  ))}
                   {METRICS.map((key) => (
                     <tr key={key} className="border-t border-border">
                       <td className="py-1">{METRIC_LABELS[key]}</td>
@@ -747,6 +786,10 @@ export function QuantumLab() {
                   ))}
                 </tbody>
               </table>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Toffoli conta só portas CCX explícitas. A contagem total de qubits inclui os
+                declarados que não são usados por nenhuma porta.
+              </p>
               <p className="mt-3 text-xs text-muted-foreground">
                 Melhor: {best.id} ({best.strategy}) · {best.verification.method} · fidelidade{" "}
                 {fmt(best.verification.fidelity, 10)}
