@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { circuitHash, gate, type Circuit } from "@/lib/qaie/circuit";
-import { QaieEngine } from "@/lib/qaie/engine";
+import { QaieEngine, type Elite, type StrategyName } from "@/lib/qaie/engine";
 import { EXAMPLES } from "@/lib/qaie/examples";
 import { computeMetrics, paretoFront } from "@/lib/qaie/metrics";
 import { parseCircuit, parseQasm, toQasm } from "@/lib/qaie/qasm";
@@ -171,6 +171,43 @@ describe("QAIE engine", () => {
     const snapshot = a.snapshot();
     expect(Object.values(snapshot.stats).reduce((n, s) => n + s.pulls, 0)).toBe(30);
     expect(snapshot.nodes.every((n) => n.id === "g0" || n.parentIds.length > 0)).toBe(true);
+  });
+
+  it("promotes only the best equivalent trial and reuses it in the next round", () => {
+    const x = (n: number): Circuit => ({
+      numQubits: 1,
+      gates: Array.from({ length: n }, () => gate("x", [0])),
+    });
+    const engine = new QaieEngine(x(9), { maxElites: 1 });
+    const generator = vi.spyOn(
+      engine as unknown as {
+        generate(strategy: StrategyName, parent: Elite): { circuit: Circuit; lineage: [] };
+      },
+      "generate",
+    );
+    generator
+      .mockReturnValueOnce({ circuit: x(7), lineage: [] })
+      .mockReturnValueOnce({ circuit: x(5), lineage: [] })
+      .mockReturnValueOnce({ circuit: x(0), lineage: [] })
+      .mockReturnValueOnce({ circuit: x(3), lineage: [] })
+      .mockReturnValue({ circuit: x(5), lineage: [] });
+
+    const first = engine.runRound(3);
+    expect(first.map((trial) => trial.parentId)).toEqual(["g0", "g0", "g0"]);
+    expect(first.map((trial) => trial.newBest)).toEqual([false, true, false]);
+    expect(first[2]?.valid).toBe(false);
+    expect(engine.best.circuit).toEqual(x(5));
+
+    const winner = engine.best.node.id;
+    const second = engine.runRound(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({ parentId: winner, valid: true, newBest: true });
+    expect(generator.mock.calls[3]?.[1].circuit).toEqual(x(5));
+    expect(engine.best.circuit).toEqual(x(3));
+
+    expect(engine.runRound(1)[0]?.newBest).toBe(false);
+    expect(engine.best.circuit).toEqual(x(3));
+    expect(engine.snapshot().original).toEqual(x(9));
   });
 
   it("restores from a checkpoint and continues", () => {

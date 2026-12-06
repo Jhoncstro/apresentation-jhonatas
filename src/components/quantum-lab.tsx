@@ -337,6 +337,7 @@ export function QuantumLab() {
       })),
     );
     setStatus("executando");
+    const initialBest = fromSnapshot && bestElite(fromSnapshot)?.elite;
     pool.forEach((worker, index) =>
       worker.postMessage({
         type: "start",
@@ -344,6 +345,7 @@ export function QuantumLab() {
         config: { ...DEFAULT_CONFIG, weights: runWeights, seed: hubSeed + index * 1009 },
         budget,
         ...(index === 0 && fromSnapshot ? { snapshot: fromSnapshot } : {}),
+        ...(index > 0 && initialBest ? { initialBest } : {}),
       } satisfies WorkerRequest),
     );
   }
@@ -612,6 +614,10 @@ export function QuantumLab() {
         </Panel>
 
         <Panel title="2. Objetivo e orçamento">
+          <p className="mb-3 text-xs text-muted-foreground">
+            A cada rodada, o melhor circuito equivalente vira a base dos próximos testes se reduzir
+            o custo. O circuito original permanece como referência da verificação.
+          </p>
           <div className="grid grid-cols-2 gap-3 text-sm [&_label]:min-w-0 [&_input]:min-w-0">
             {WEIGHT_KEYS.map((key) => (
               <label key={key} className="grid gap-1">
@@ -855,7 +861,8 @@ export function QuantumLab() {
             <Panel title="Evolução cumulativa: genealogia e linhagens">
               <p className="mb-2 text-xs text-muted-foreground">
                 Elites (linhagens vivas): {snapshot.elites.map((e) => e.nodeId).join(", ")}.
-                Recuperar uma geração antiga a torna base de uma nova linhagem.
+                Recuperar uma geração antiga permite usá-la na recombinação, sem substituir o melhor
+                circuito.
               </p>
               <ul className="grid max-h-72 gap-1 overflow-auto text-sm">
                 {[...snapshot.nodes]
