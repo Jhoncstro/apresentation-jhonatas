@@ -657,10 +657,15 @@
   }
   .liquid-nav {
     order: 3;
+    flex-basis: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
     margin: 0 auto;
   }
   .nav-item {
-    padding: 8px 23px;
+    padding: 8px clamp(6px, 2.5vw, 18px);
+    text-align: center;
   }
   .portfolio-hero {
     height: 730px;

@@ -136,9 +136,8 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 
 /**
  * Quantum Adaptive Intelligence Engine with the Cumulative Evolution Engine.
- * One `step()` runs one optimization cycle: select strategy (UCB1) → generate candidate →
- * verify against the ORIGINAL circuit → evaluate → keep the best valid candidate (monotone) →
- * record lineage/experiment → update policy.
+ * Each round compares strategies starting from the same incumbent. Only the best strict
+ * improvement verified against the original becomes the starting circuit for the next round.
  */
 export class QaieEngine {
   private state: EngineSnapshot;
@@ -237,9 +236,7 @@ export class QaieEngine {
   /** Multi-armed bandit (UCB1) over strategies; reward = relative gain per second. */
   selectStrategy(): StrategyName {
     const { stats, config } = this.state;
-    const available = STRATEGIES.filter(
-      (s) => s !== "recombinação evolutiva" || this.state.elites.length >= 2,
-    );
+    const available = this.availableStrategies();
     const untried = available.find((s) => stats[s].pulls === 0);
     if (untried) return untried;
     const total = available.reduce((sum, s) => sum + stats[s].pulls, 0);
@@ -257,10 +254,16 @@ export class QaieEngine {
     return choice;
   }
 
-  private chooseParent(): Elite {
+  private availableStrategies(): StrategyName[] {
+    return STRATEGIES.filter(
+      (s) => s !== "recombinação evolutiva" || this.state.elites.length >= 2,
+    );
+  }
+
+  private incumbent(): Elite {
     const best = this.state.elites.find((e) => e.nodeId === this.state.bestId);
-    if (best && this.random() < 0.6) return best;
-    return pick(this.state.elites, this.random) ?? (best as Elite);
+    if (!best) throw new Error("Melhor candidato ausente do conjunto de elites.");
+    return best;
   }
 
   private generate(
@@ -403,13 +406,68 @@ export class QaieEngine {
     return kept.length > parent.lineage.length ? { circuit, lineage: kept } : undefined;
   }
 
+  /** Runs one trial for API consumers; browser workers normally use a multi-strategy round. */
   step(): Experiment {
+    return this.runRound(1)[0]!;
+  }
+
+  /** Runs up to one trial for each available strategy, without changing the parent mid-round. */
+  runRound(maxTests: number, canContinue = () => true): Experiment[] {
+    const s = this.state;
+    const parent = this.incumbent();
+    const parentNode = this.node(parent.nodeId);
+    const first = this.selectStrategy();
+    const strategies = [
+      first,
+      ...this.availableStrategies().filter((strategy) => strategy !== first),
+    ];
+    const trials = [];
+    for (const strategy of strategies.slice(0, Math.max(0, maxTests))) {
+      if (!canContinue()) break;
+      trials.push(this.testCandidate(strategy, parent, parentNode));
+    }
+    if (trials.length === 0) return [];
+    let bestCost = parentNode.cost;
+    let winner: (typeof trials)[number] | undefined;
+    for (const trial of trials) {
+      if (
+        trial.elite &&
+        trial.experiment.cost !== undefined &&
+        trial.experiment.cost < bestCost - EPSILON
+      ) {
+        bestCost = trial.experiment.cost;
+        winner = trial;
+      }
+    }
+    if (winner?.elite) {
+      s.bestId = winner.elite.nodeId;
+      winner.experiment.newBest = true;
+      s.stats[winner.experiment.strategy].improvements++;
+      this.admitElite(winner.elite);
+    }
+    for (const { experiment, elite } of trials) {
+      if (elite && elite !== winner?.elite) this.admitElite(elite);
+      s.experiments.push(experiment);
+      s.history.push({
+        iteration: experiment.iteration,
+        bestCost: experiment === trials.at(-1)?.experiment ? bestCost : parentNode.cost,
+        ...(experiment.cost !== undefined ? { candidateCost: experiment.cost } : {}),
+      });
+    }
+    s.stagnation = winner ? 0 : s.stagnation + trials.length;
+    if (s.stagnation >= s.config.stagnationPatience) this.restart();
+    this.trim();
+    return trials.map(({ experiment }) => experiment);
+  }
+
+  private testCandidate(
+    strategy: StrategyName,
+    parent: Elite,
+    parentNode: LineageNode,
+  ): { experiment: Experiment; elite: Elite | undefined } {
     const started = now();
     const s = this.state;
     s.iteration++;
-    const strategy = this.selectStrategy();
-    const parent = this.chooseParent();
-    const parentNode = this.node(parent.nodeId);
     let generated = this.generate(strategy, parent);
     let verification = verifyEquivalence(s.original, generated.circuit, s.config.verification);
     if (!verification.equivalent) {
@@ -425,8 +483,7 @@ export class QaieEngine {
     }
     const { metrics, cost } = this.cost(generated.circuit);
     const hash = circuitHash(generated.circuit);
-    const best = this.node(s.bestId);
-    let newBest = false;
+    let elite: Elite | undefined;
     let candidateId: string | undefined;
     if (verification.equivalent) {
       s.counters.valid++;
@@ -453,14 +510,7 @@ export class QaieEngine {
           ...storable(generated.circuit),
         };
         s.nodes.push(node);
-        this.admitElite(
-          { nodeId: candidateId, circuit: generated.circuit, lineage: generated.lineage },
-          cost,
-        );
-        if (cost < best.cost - EPSILON) {
-          s.bestId = candidateId;
-          newBest = true;
-        }
+        elite = { nodeId: candidateId, circuit: generated.circuit, lineage: generated.lineage };
         if (generated.donors) this.recordInteraction(generated.donors, cost);
       }
     }
@@ -474,15 +524,7 @@ export class QaieEngine {
       1,
       (gain / Math.max(EPSILON, parentNode.cost)) * (1000 / Math.max(1, ms)),
     );
-    if (newBest) stats.improvements++;
-    s.stagnation = newBest ? 0 : s.stagnation + 1;
-    if (s.stagnation >= s.config.stagnationPatience) this.restart();
     s.counters.elapsedMs += ms;
-    s.history.push({
-      iteration: s.iteration,
-      bestCost: this.node(s.bestId).cost,
-      ...(verification.equivalent ? { candidateCost: cost } : {}),
-    });
     const experiment: Experiment = {
       iteration: s.iteration,
       strategy,
@@ -491,15 +533,13 @@ export class QaieEngine {
       parentCost: parentNode.cost,
       ...(verification.equivalent ? { cost } : {}),
       valid: verification.equivalent,
-      newBest,
+      newBest: false,
       method: verification.method,
       fidelity: verification.fidelity,
       detail: verification.detail,
       ms,
     };
-    s.experiments.push(experiment);
-    this.trim();
-    return experiment;
+    return { experiment, elite };
   }
 
   /**
@@ -553,13 +593,13 @@ export class QaieEngine {
       iteration: s.iteration,
       ...storable(circuit),
     });
-    this.admitElite({ nodeId, circuit: cloneCircuit(circuit), lineage }, cost);
     const newBest = cost < best.cost - EPSILON;
     if (newBest) {
       s.bestId = nodeId;
       s.stagnation = 0;
       s.history.push({ iteration: s.iteration, bestCost: cost, candidateCost: cost });
     }
+    this.admitElite({ nodeId, circuit: cloneCircuit(circuit), lineage });
     this.log(
       `Candidato de ${origin} revalidado (${verification.method}), custo ${cost.toFixed(4)}${newBest ? ", novo melhor global" : ""}.`,
     );
@@ -567,7 +607,7 @@ export class QaieEngine {
     return { accepted: true, newBest, reason: verification.detail, nodeId };
   }
 
-  /** Re-admits a stored earlier generation as an elite so new generations can branch from it. */
+  /** Re-admits an earlier generation as a possible recombination donor. */
   recover(id: string): boolean {
     const node = this.node(id);
     if (!node.circuit) return false;
@@ -579,21 +619,20 @@ export class QaieEngine {
       current = parentId ? this.state.nodes.find((n) => n.id === parentId) : undefined;
     }
     this.state.elites.push({ nodeId: id, circuit: cloneCircuit(node.circuit), lineage });
-    this.log(`Geração ${id} recuperada como base de uma nova linhagem.`);
+    this.log(`Geração ${id} recuperada como doadora para recombinação.`);
     return true;
   }
 
-  private admitElite(elite: Elite, cost: number): void {
-    const { elites, config } = this.state;
+  private admitElite(elite: Elite): void {
+    const { elites, config, bestId } = this.state;
     elites.push(elite);
-    if (elites.length <= config.maxElites) return;
-    const removable = elites
-      .filter((e) => e.nodeId !== this.state.bestId && e.nodeId !== elite.nodeId)
-      .sort((a, b) => this.node(b.nodeId).cost - this.node(a.nodeId).cost)[0];
-    if (removable && this.node(removable.nodeId).cost >= cost) {
+    const limit = Math.max(1, config.maxElites);
+    while (elites.length > limit) {
+      const removable = elites
+        .filter((e) => e.nodeId !== bestId)
+        .sort((a, b) => this.node(b.nodeId).cost - this.node(a.nodeId).cost)[0];
+      if (!removable) break;
       elites.splice(elites.indexOf(removable), 1);
-    } else {
-      elites.splice(elites.indexOf(elite), 1);
     }
   }
 
@@ -624,7 +663,7 @@ export class QaieEngine {
       annealingSteps: Math.min(600, Math.round(s.config.annealingSteps * 1.25)),
     };
     this.log(
-      `Estagnação detectada: temperatura ${s.temperature.toFixed(3)}, beam ${s.config.beamWidth}, annealing ${s.config.annealingSteps} passos; exploração reiniciada a partir das elites.`,
+      `Estagnação detectada: temperatura ${s.temperature.toFixed(3)}, beam ${s.config.beamWidth}, annealing ${s.config.annealingSteps} passos; exploração retomada a partir do melhor circuito.`,
     );
   }
 

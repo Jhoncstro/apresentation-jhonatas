@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import type { Circuit } from "./circuit";
-import { type EngineConfig, type EngineSnapshot, QaieEngine } from "./engine";
+import { type Elite, type EngineConfig, type EngineSnapshot, QaieEngine } from "./engine";
 import type { Transformation } from "./rewrite";
 import { verifyEquivalence } from "./verify";
 
@@ -10,6 +10,7 @@ export type WorkerRequest =
       circuit: Circuit;
       config: Partial<EngineConfig>;
       snapshot?: EngineSnapshot;
+      initialBest?: Elite;
       budget: Budget;
     }
   | { type: "pause" }
@@ -69,7 +70,10 @@ function loop() {
   const sliceEnd = performance.now() + 40;
   try {
     while (performance.now() < sliceEnd) {
-      engine.step();
+      engine.runRound(
+        budget.maxIterations - (engine.iteration - startIteration),
+        () => (performance.now() - startedAt) / 1000 < budget.maxSeconds,
+      );
       if (engine.iteration - startIteration >= budget.maxIterations)
         return finish("Limite de iterações atingido.");
       if ((performance.now() - startedAt) / 1000 >= budget.maxSeconds)
@@ -109,6 +113,13 @@ ctx.onmessage = (event: MessageEvent<WorkerRequest>) => {
       engine = message.snapshot
         ? QaieEngine.restore(message.snapshot)
         : new QaieEngine(message.circuit, message.config);
+      if (!message.snapshot && message.initialBest) {
+        engine.importCandidate(
+          message.initialBest.circuit,
+          "checkpoint do hub",
+          message.initialBest.lineage,
+        );
+      }
       begin(message.budget);
     } else if (message.type === "pause") {
       running = false;

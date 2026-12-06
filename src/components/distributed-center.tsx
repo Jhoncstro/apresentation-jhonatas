@@ -112,44 +112,53 @@ export function DistributedCenter({
         )}
       </div>
 
-      <div className="mt-4 grid gap-6 lg:grid-cols-2">
+      <div className="mt-4 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <div>
-          <h3 className="mb-2 text-sm font-semibold">Experimentos ativos e fila</h3>
-          <table className="w-full text-xs">
-            <thead className="text-left text-muted-foreground">
-              <tr>
-                <th className="py-1">Worker</th>
-                <th>Semente</th>
-                <th>Estado</th>
-                <th>It.</th>
-                <th>Melhor</th>
-                <th>CPU s</th>
-                <th>Ganho/CPU s</th>
-                <th>Enviados</th>
-              </tr>
-            </thead>
-            <tbody>
-              {islands.map((w) => (
-                <tr key={w.index} className="border-t border-border">
-                  <td className="py-1">{w.index === 0 ? "0 (hub)" : w.index}</td>
-                  <td>{w.seed}</td>
-                  <td>{w.running ? "executando" : "parado"}</td>
-                  <td>{w.iteration}</td>
-                  <td>{fmt(w.bestCost, 4)}</td>
-                  <td>{fmt(w.cpuMs / 1000, 1)}</td>
-                  <td>{w.cpuMs > 0 ? fmt((1 - w.bestCost) / (w.cpuMs / 1000), 4) : "—"}</td>
-                  <td>{w.index === 0 ? "—" : w.sent}</td>
-                </tr>
-              ))}
-              {islands.length === 0 && (
+          <h3 id="qaie-worker-table-title" className="mb-2 text-sm font-semibold">
+            Experimentos ativos e fila
+          </h3>
+          <div
+            role="region"
+            aria-labelledby="qaie-worker-table-title"
+            tabIndex={0}
+            className="max-w-full overflow-x-auto"
+          >
+            <table className="w-full text-xs [&_th]:pr-2 [&_td]:pr-2">
+              <thead className="text-left text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="py-2 text-muted-foreground">
-                    Nenhum worker ativo.
-                  </td>
+                  <th className="py-1">Worker</th>
+                  <th>Semente</th>
+                  <th>Estado</th>
+                  <th>It.</th>
+                  <th>Melhor</th>
+                  <th>CPU s</th>
+                  <th>Ganho/CPU s</th>
+                  <th>Enviados</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {islands.map((w) => (
+                  <tr key={w.index} className="border-t border-border">
+                    <td className="py-1">{w.index === 0 ? "0 (hub)" : w.index}</td>
+                    <td>{w.seed}</td>
+                    <td>{w.running ? "executando" : "parado"}</td>
+                    <td>{w.iteration}</td>
+                    <td>{fmt(w.bestCost, 4)}</td>
+                    <td>{fmt(w.cpuMs / 1000, 1)}</td>
+                    <td>{w.cpuMs > 0 ? fmt((1 - w.bestCost) / (w.cpuMs / 1000), 4) : "—"}</td>
+                    <td>{w.index === 0 ? "—" : w.sent}</td>
+                  </tr>
+                ))}
+                {islands.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-2 text-muted-foreground">
+                      Nenhum worker ativo.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
           <h3 className="mb-2 mt-4 text-sm font-semibold">Melhorias por ambiente</h3>
           <ul className="grid gap-1 text-xs">
             {[...byOrigin.entries()].map(([origin, v]) => (

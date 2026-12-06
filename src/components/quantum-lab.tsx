@@ -337,6 +337,7 @@ export function QuantumLab() {
       })),
     );
     setStatus("executando");
+    const initialBest = fromSnapshot && bestElite(fromSnapshot)?.elite;
     pool.forEach((worker, index) =>
       worker.postMessage({
         type: "start",
@@ -344,6 +345,7 @@ export function QuantumLab() {
         config: { ...DEFAULT_CONFIG, weights: runWeights, seed: hubSeed + index * 1009 },
         budget,
         ...(index === 0 && fromSnapshot ? { snapshot: fromSnapshot } : {}),
+        ...(index > 0 && initialBest ? { initialBest } : {}),
       } satisfies WorkerRequest),
     );
   }
@@ -612,6 +614,10 @@ export function QuantumLab() {
         </Panel>
 
         <Panel title="2. Objetivo e orçamento">
+          <p className="mb-3 text-xs text-muted-foreground">
+            A cada rodada, o melhor circuito equivalente vira a base dos próximos testes se reduzir
+            o custo. O circuito original permanece como referência da verificação.
+          </p>
           <div className="grid grid-cols-2 gap-3 text-sm [&_label]:min-w-0 [&_input]:min-w-0">
             {WEIGHT_KEYS.map((key) => (
               <label key={key} className="grid gap-1">
@@ -805,31 +811,38 @@ export function QuantumLab() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Panel title="Metaotimização (bandit UCB1)">
-              <table className="w-full text-sm">
-                <thead className="text-left text-xs text-muted-foreground">
-                  <tr>
-                    <th className="py-1">Estratégia</th>
-                    <th>Execuções</th>
-                    <th>Recompensa média</th>
-                    <th>Novos melhores</th>
-                    <th>ms médio</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {STRATEGIES.map((name) => {
-                    const s = snapshot.stats[name];
-                    return (
-                      <tr key={name} className="border-t border-border">
-                        <td className="py-1">{name}</td>
-                        <td>{s.pulls}</td>
-                        <td>{s.pulls ? fmt(s.rewardSum / s.pulls) : "—"}</td>
-                        <td>{s.improvements}</td>
-                        <td>{s.pulls ? fmt(s.totalMs / s.pulls, 1) : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div
+                role="region"
+                aria-label="Estatísticas das estratégias"
+                tabIndex={0}
+                className="max-w-full overflow-x-auto"
+              >
+                <table className="w-full text-sm [&_th]:pr-2 [&_td]:pr-2">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-1">Estratégia</th>
+                      <th>Execuções</th>
+                      <th>Recompensa média</th>
+                      <th>Novos melhores</th>
+                      <th>ms médio</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {STRATEGIES.map((name) => {
+                      const s = snapshot.stats[name];
+                      return (
+                        <tr key={name} className="border-t border-border">
+                          <td className="py-1">{name}</td>
+                          <td>{s.pulls}</td>
+                          <td>{s.pulls ? fmt(s.rewardSum / s.pulls) : "—"}</td>
+                          <td>{s.improvements}</td>
+                          <td>{s.pulls ? fmt(s.totalMs / s.pulls, 1) : "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
               <p className="mt-3 text-xs text-muted-foreground">
                 Temperatura SA {fmt(snapshot.temperature, 3)} · beam {snapshot.config.beamWidth} ·
                 estagnação {snapshot.stagnation}/{snapshot.config.stagnationPatience}
@@ -855,7 +868,8 @@ export function QuantumLab() {
             <Panel title="Evolução cumulativa: genealogia e linhagens">
               <p className="mb-2 text-xs text-muted-foreground">
                 Elites (linhagens vivas): {snapshot.elites.map((e) => e.nodeId).join(", ")}.
-                Recuperar uma geração antiga a torna base de uma nova linhagem.
+                Recuperar uma geração antiga permite usá-la na recombinação, sem substituir o melhor
+                circuito.
               </p>
               <ul className="grid max-h-72 gap-1 overflow-auto text-sm">
                 {[...snapshot.nodes]
@@ -963,7 +977,7 @@ export function QuantumLab() {
           </Panel>
 
           <Panel title="Exportação e memória científica">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-2">
               <Button
                 variant="outline"
                 className="rounded-full"
