@@ -9,9 +9,12 @@ export interface CircuitMetrics {
   twoQubitCount: number;
   rotationCount: number;
   activeQubits: number;
+  // Optional for compatibility with previously saved runs.
+  toffoliCount?: number;
+  qubitCount?: number;
 }
 
-export type MetricKey = keyof CircuitMetrics;
+export type MetricKey = Exclude<keyof CircuitMetrics, "toffoliCount" | "qubitCount">;
 
 export const METRIC_LABELS: Record<MetricKey, string> = {
   gateCount: "Portas",
@@ -49,16 +52,18 @@ function tCost(name: string, phase: number | undefined): number {
 }
 
 /** Resource metrics; Toffoli gates are costed with the standard 7-T Clifford+T decomposition. */
-export function computeMetrics(circuit: Circuit): CircuitMetrics {
+export function computeMetrics(circuit: Circuit): Required<CircuitMetrics> {
   const depthAt = new Array<number>(circuit.numQubits).fill(0);
   const tDepthAt = new Array<number>(circuit.numQubits).fill(0);
   const active = new Set<number>();
   let tCount = 0;
+  let toffoliCount = 0;
   let twoQubitCount = 0;
   let rotationCount = 0;
   for (const g of circuit.gates) {
     g.qubits.forEach((q) => active.add(q));
     const isCcx = g.name === "ccx";
+    if (isCcx) toffoliCount++;
     const t = isCcx ? CCX_T_COUNT : tCost(g.name, zPhase(g));
     tCount += t;
     if (g.qubits.length > 1) twoQubitCount += isCcx ? CCX_TWO_QUBIT : 1;
@@ -85,6 +90,8 @@ export function computeMetrics(circuit: Circuit): CircuitMetrics {
     twoQubitCount,
     rotationCount,
     activeQubits: active.size,
+    toffoliCount,
+    qubitCount: circuit.numQubits,
   };
 }
 
