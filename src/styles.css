@@ -1021,3 +1021,24 @@
     border-color: ButtonText;
   }
 }
+
+/* Keep the glass navigation inside the header on narrow screens. */
+@media (max-width: 767px) {
+  .portfolio .liquid-nav {
+    flex: 0 0 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.4fr);
+    gap: 4px;
+    margin: 0;
+  }
+  .portfolio .nav-item {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 2px;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}
